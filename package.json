@@ -1,0 +1,59 @@
+{
+  "name": "@explita/cache",
+  "version": "0.1.0",
+  "author": "Explita",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Powerful hybrid caching library for Node.js with support for Memory and Redis, featuring stampede protection, namespacing, and metrics.",
+  "keywords": [
+    "cache",
+    "redis",
+    "memory-cache",
+    "hybrid-cache",
+    "ioredis",
+    "typescript",
+    "performance",
+    "stampede-protection",
+    "metrics",
+    "nodejs"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/explita/cache.git"
+  },
+  "bugs": {
+    "url": "https://github.com/explita/cache/issues"
+  },
+  "homepage": "https://github.com/explita/cache#readme",
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "npm run clean && tsc",
+    "dev": "tsc --watch",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.8",
+    "rimraf": "^6.1.2",
+    "typescript": "^5.8.3"
+  },
+  "peerDependencies": {
+    "ioredis": "^5"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ]
+}
