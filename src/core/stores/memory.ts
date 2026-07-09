@@ -1,8 +1,10 @@
-import { CacheStore } from "../../types.js";
+import { parseWindowMs } from "../../lib/utils.js";
+import { CacheStore, TTLWindow } from "../../types.js";
 
 export type MemoryStoreConfig = {
   enableMemoryCleanup?: boolean;
-  cleanupIntervalMs?: number;
+  cleanupInterval?: TTLWindow;
+  maxKeys?: number;
   onExpired?: (key: string) => void;
   onLog?: (msg: string) => void;
 };
@@ -13,7 +15,8 @@ export type MemoryStoreConfig = {
 export function createMemoryStore(config: MemoryStoreConfig = {}): CacheStore {
   const {
     enableMemoryCleanup = true,
-    cleanupIntervalMs = 60_000,
+    cleanupInterval: cleanupIntervalMs = "1m",
+    maxKeys,
     onExpired,
     onLog,
   } = config;
@@ -23,28 +26,54 @@ export function createMemoryStore(config: MemoryStoreConfig = {}): CacheStore {
     { value: string; expiresAt: number } | undefined
   > = {};
   const tagsMap: Record<string, Set<string> | undefined> = {};
+  /** Tracks access order for LRU eviction (Map preserves insertion order). */
+  const accessOrder = new Map<string, true>();
   let cleanupInterval: NodeJS.Timeout | null = null;
+  const parsedInterval = parseWindowMs(cleanupIntervalMs);
 
-  if (enableMemoryCleanup && cleanupIntervalMs > 0) {
+  /** Evict the least recently used key if over maxKeys. */
+  const evictIfNeeded = () => {
+    if (!maxKeys) return;
+    while (Object.keys(store).length >= maxKeys) {
+      const oldest = accessOrder.keys().next().value;
+      if (!oldest) break;
+      accessOrder.delete(oldest);
+      delete store[oldest];
+      onLog?.(`Memory cache LRU evicted: ${oldest}`);
+    }
+  };
+
+  /** Record a key access to update LRU order. */
+  const recordAccess = (key: string) => {
+    accessOrder.delete(key);
+    accessOrder.set(key, true);
+  };
+
+  if (enableMemoryCleanup && parsedInterval > 0) {
     cleanupInterval = setInterval(() => {
       const now = Date.now();
       for (const key in store) {
         const entry = store[key];
         if (entry && entry.expiresAt <= now) {
           delete store[key];
+          accessOrder.delete(key);
           onLog?.(`Memory cache expired: ${key}`);
           onExpired?.(key);
         }
       }
-    }, cleanupIntervalMs);
+    }, parsedInterval);
   }
 
   return {
     async get(key: string): Promise<string | null> {
       const entry = store[key];
-      if (entry && Date.now() <= entry.expiresAt) return entry.value;
+      if (entry && Date.now() <= entry.expiresAt) {
+        recordAccess(key);
+        return entry.value;
+      }
       if (entry) {
         delete store[key];
+        accessOrder.delete(key);
         onExpired?.(key);
       }
       return null;
@@ -63,6 +92,8 @@ export function createMemoryStore(config: MemoryStoreConfig = {}): CacheStore {
         value,
         expiresAt: Date.now() + ttl * 1000,
       };
+      recordAccess(key);
+      evictIfNeeded();
     },
 
     async mset(entries: Record<string, string>, ttl: number): Promise<void> {
@@ -72,15 +103,21 @@ export function createMemoryStore(config: MemoryStoreConfig = {}): CacheStore {
           value,
           expiresAt: now + ttl * 1000,
         };
+        recordAccess(key);
       }
+      evictIfNeeded();
     },
 
     async del(key: string): Promise<void> {
       delete store[key];
+      accessOrder.delete(key);
     },
 
     async mdel(keys: string[]): Promise<void> {
-      keys.forEach((k) => delete store[k]);
+      keys.forEach((k) => {
+        delete store[k];
+        accessOrder.delete(k);
+      });
     },
 
     async has(key: string): Promise<boolean> {
@@ -105,7 +142,10 @@ export function createMemoryStore(config: MemoryStoreConfig = {}): CacheStore {
       const regexPattern = pattern.replace(/\*/g, ".*").replace(/\?/g, ".");
       const regex = new RegExp(`^${regexPattern}$`);
       for (const key in store) {
-        if (regex.test(key)) delete store[key];
+        if (regex.test(key)) {
+          delete store[key];
+          accessOrder.delete(key);
+        }
       }
     },
 
@@ -124,12 +164,38 @@ export function createMemoryStore(config: MemoryStoreConfig = {}): CacheStore {
       delete tagsMap[tag];
     },
 
+    async keys(pattern: string): Promise<string[]> {
+      const regexPattern = pattern.replace(/\*/g, ".*").replace(/\?/g, ".");
+      const regex = new RegExp(`^${regexPattern}$`);
+      return Object.keys(store).filter((key) => regex.test(key));
+    },
+
+    async entries(pattern: string): Promise<Record<string, string | null>> {
+      const regexPattern = pattern.replace(/\*/g, ".*").replace(/\?/g, ".");
+      const regex = new RegExp(`^${regexPattern}$`);
+      const result: Record<string, string | null> = {};
+      for (const key in store) {
+        if (regex.test(key)) {
+          result[key] = await this.get(key);
+        }
+      }
+      return result;
+    },
+
+    async setnx(key: string, value: string, ttl: number): Promise<boolean> {
+      const exists = await this.has(key);
+      if (exists) return false;
+      await this.set(key, value, ttl);
+      return true;
+    },
+
     async destroy(): Promise<void> {
       if (cleanupInterval) {
         clearInterval(cleanupInterval);
         cleanupInterval = null;
       }
       for (const key in store) delete store[key];
+      accessOrder.clear();
       for (const tag in tagsMap) delete tagsMap[tag];
     },
   };

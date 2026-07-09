@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-07-09
+
+### Renamed
+
+- `getAndDelete` → `pop` — shorter, matches well-known cache pattern.
+- `slidingTtl` (config) → `touch` — consistent with the per-call option `get(key, { touch })`.
+- `l1TtlSeconds` → `l1Ttl` — accepts string durations (`"1m"`, `"30s"`), so `Seconds` was misleading.
+- `swr` (SetFnOpts) → `staleTtl` — self-documenting, no need to know the SWR acronym.
+- `getMetrics()` / `resetMetrics()` → `metrics.get()` / `metrics.reset()` — cleaner namespace.
+
+### Fixed
+
+- **`cleanupInterval` default**: Was `60_000` (treated as 60,000 seconds by `parseWindow`, i.e. ~16.7h). Now `60` (seconds) = 1 minute.
+- **`remember()` not populating L1 from L2**: Hybrid cache benefit was lost for `remember()`. Now mirrors `get()` behavior.
+- **`mset` used raw config value**: Was passing `l1Ttl` string (e.g. `"1m"`) to stores instead of parsed seconds.
+
+### Added
+
+- **Local `parse` helper**: Deduplicates repeated `parseWindow` calls for config-level TTL values.
+
 ## [0.1.0] - 2026-04-15
 
 ### Added

@@ -8,5 +8,7 @@ export type {
   CacheLogger,
   CacheStore,
   SetFnOpts,
+  GetOpts,
   CacheEvents,
+  TTLWindow,
 } from "./types.js";

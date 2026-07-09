@@ -1,10 +1,29 @@
+import type { Redis } from "ioredis";
 import { CacheStore } from "../../types.js";
+
+/** Shared SCAN helper for pattern-based key lookup. */
+async function scanKeys(client: any, pattern: string): Promise<string[]> {
+  const matched: string[] = [];
+  let cursor = "0";
+  do {
+    const [nextCursor, keys] = await client.scan(
+      cursor,
+      "MATCH",
+      pattern,
+      "COUNT",
+      100,
+    );
+    matched.push(...keys);
+    cursor = nextCursor;
+  } while (cursor !== "0");
+  return matched;
+}
 
 /**
  * Redis storage implementation for Cache.
  * Wraps an ioredis client.
  */
-export function createRedisStore(client: any): CacheStore {
+export function createRedisStore(client: Redis): CacheStore {
   return {
     async get(key: string): Promise<string | null> {
       return await client.get(key);
@@ -54,20 +73,30 @@ export function createRedisStore(client: any): CacheStore {
     },
 
     async clear(pattern: string): Promise<void> {
-      let cursor = "0";
-      do {
-        const [nextCursor, keys] = await client.scan(
-          cursor,
-          "MATCH",
-          pattern,
-          "COUNT",
-          100,
-        );
-        if (keys.length > 0) {
-          await client.del(...keys);
-        }
-        cursor = nextCursor;
-      } while (cursor !== "0");
+      const matched = await scanKeys(client, pattern);
+      if (matched.length > 0) {
+        await client.del(...matched);
+      }
+    },
+
+    async keys(pattern: string): Promise<string[]> {
+      return await scanKeys(client, pattern);
+    },
+
+    async entries(pattern: string): Promise<Record<string, string | null>> {
+      const matched = await scanKeys(client, pattern);
+      if (matched.length === 0) return {};
+      const values = await client.mget(...matched);
+      const result: Record<string, string | null> = {};
+      for (let i = 0; i < matched.length; i++) {
+        result[matched[i]] = values[i];
+      }
+      return result;
+    },
+
+    async setnx(key: string, value: string, ttl: number): Promise<boolean> {
+      const result = await client.set(key, value, "EX", ttl, "NX");
+      return result === "OK";
     },
 
     async addTags(key: string, tags: string[], ttl: number): Promise<void> {

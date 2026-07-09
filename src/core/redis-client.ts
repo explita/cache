@@ -3,11 +3,11 @@ import type { RedisOptions, Redis } from "ioredis";
 
 const require = createRequire(import.meta.url);
 
-let defaultRedisClient: Redis | null = null;
+let defaultRedisClient: Redis | undefined = undefined;
 
 export function getRedisClient() {
   if (!process.env.REDIS_HOST || !process.env.REDIS_PORT) {
-    return null;
+    return undefined;
   }
 
   if (!defaultRedisClient) {
@@ -23,7 +23,7 @@ export function getRedisClient() {
 
       defaultRedisClient = new RedisConstructor(redisOptions);
     } catch (e) {
-      return null;
+      return undefined;
     }
   }
 
